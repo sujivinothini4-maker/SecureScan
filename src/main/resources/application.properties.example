@@ -1,0 +1,13 @@
+spring.application.name=vulnerability-scanner
+
+server.address=0.0.0.0
+
+# OWASP ZAP Configuration
+zap.api.url=http://127.0.0.1:8081
+zap.api.key=${ZAP_API_KEY:}
+
+# MySQL Configuration
+spring.datasource.url=jdbc:mysql://localhost:3306/securescan_db
+spring.datasource.username=${DB_USERNAME:your_username}
+spring.datasource.password=${DB_PASSWORD:your_password}
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
