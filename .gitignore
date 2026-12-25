@@ -33,3 +33,12 @@ build/
 .vscode/
 # Protect local application credentials
 src/main/resources/application.properties
+# Backup files
+backups/
+
+# Log files
+*.log
+spring-error.log
+
+# Temporary files
+*.tmp

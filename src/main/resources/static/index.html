@@ -634,8 +634,28 @@ color:var(--secondary)
 <span class="nav-icon">◈</span>OWASP ZAP
 </a>
 
+<a href="#" class="nav-item" data-page="Source Code Scanner">
+    <span class="nav-icon">⌨</span>Source Code Scanner
+</a>
+
+<a href="#" class="nav-item" data-page="Source Scan History">
+    <span class="nav-icon">◷</span>Source Scan History
+</a>
+
+<a href="#" class="nav-item" data-page="Security Prevention">
+    <span class="nav-icon">🛡</span>Security Prevention
+</a>
+<a href="#" class="nav-item" data-page="Payload Generator">
+    <span class="nav-icon">🧪</span>Payload Generator
+</a>
+
+
+
 <a href="#" class="nav-item" data-page="Security Reports">
 <span class="nav-icon">▤</span>Security Reports
+</a>
+<a href="#" class="nav-item" data-page="CVE & CVSS Explorer">
+    <span class="nav-icon">🛡️</span>CVE & CVSS Explorer
 </a>
 
 <a href="#" class="nav-item" data-page="Risk Assessment">
@@ -848,7 +868,6 @@ Result Status: No results loaded
 
 </div>
 <style>
-
 /* =========================================
    VULNERABILITY MANAGEMENT DESIGN
 ========================================= */
@@ -865,11 +884,13 @@ Result Status: No results loaded
 
 #recent-scan-panel .panel-title,
 #vulnerabilityPanel .panel-title {
-    color: #ffffff;
+    color: #000000 !important;
     font-size: 21px;
     font-weight: 700;
     margin-bottom: 12px;
 }
+
+/* PANEL DESCRIPTIONS */
 
 #recent-scan-panel .panel-description,
 #vulnerabilityPanel .panel-description {
@@ -1421,42 +1442,41 @@ Result Status: No results loaded
             placeholder="Search vulnerability records..."
         >
 
-    </div>
+<div class="table-wrapper">
 
-    <div class="table-wrapper">
+    <table id="vulnerabilityTable">
 
-        <table id="vulnerabilityTable">
+        <thead>
+    <tr>
+        <th>SEVERITY</th>
+        <th>VULNERABILITY</th>
+        <th>DESCRIPTION</th>
+        <th>URL</th>
+        <th>CWE ID</th>
+        <th>CWE DESCRIPTION</th>
+        <th>CVE ID</th>
+        <th>CVSS SCORE</th>
+        <th>CVSS SEVERITY</th>
+        <th>MAPPING STATUS</th>
+    </tr>
+</thead>
 
-            <thead>
+<tbody>
+    <tr>
+        <td colspan="10" class="empty-state">
+            No vulnerability data available.
+            Start a security scan to view findings.
+        </td>
+    </tr>
+</tbody>
+    </table>
 
-                <tr>
-                    <th>SEVERITY</th>
-                    <th>VULNERABILITY</th>
-                    <th>DESCRIPTION</th>
-                    <th>URL</th>
-                    <th>STATUS</th>
-                </tr>
-
-            </thead>
-
-            <tbody>
-
-                <tr>
-                    <td colspan="5" class="empty-state">
-                        No vulnerability data available.
-                        Start a security scan to view findings.
-                    </td>
-                </tr>
-
-            </tbody>
-
-        </table>
-
-    </div>
+</div>
 
 </section>
 
 </div>
+
 
 <!-- OTHER PAGES LOAD HERE -->
 
@@ -1499,7 +1519,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 ===================================================== */
 
 function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
+    return String(value == null ? "" : value).replace(/[&<>"']/g, char => ({
         "&": "&amp;",
         "<": "&lt;",
         ">": "&gt;",
@@ -1522,14 +1542,20 @@ function formatDate(value) {
         : date.toLocaleString();
 }
 
-
 /* =====================================================
    API REQUEST
 ===================================================== */
 
+const API_BASE_URL = "http://localhost:8080";
+
 async function apiRequest(url, options = {}) {
 
-    const response = await fetch(url, options);
+    const apiUrl = url.startsWith("http")
+        ? url
+        : `${API_BASE_URL}${url}`;
+
+    const response = await fetch(apiUrl, options);
+
     const responseText = await response.text();
 
     if (!response.ok) {
@@ -1544,7 +1570,9 @@ async function apiRequest(url, options = {}) {
             }
         }
 
-        throw new Error(errorData.error || `HTTP ${response.status}`);
+        throw new Error(
+            errorData.error || `HTTP ${response.status}`
+        );
     }
 
     if (!responseText.trim()) return null;
@@ -1619,6 +1647,7 @@ async function loadDashboardStats() {
 function updateDonutChart(critical, high, medium, low) {
 
     const total = critical + high + medium + low;
+    
 
     const chartTotal = getElement("chartTotal");
     const donutChart = getElement("donutChart");
@@ -1723,85 +1752,90 @@ function updateScannerStatus(status) {
     `;
 }
 
-
 /* =====================================================
    VULNERABILITY TABLE RENDERING
-   Updates dashboard AND cloned vulnerability page.
+   Includes CVE and CVSS mapping information.
 ===================================================== */
-
 function renderVulnerabilityTable(table) {
 
     if (!table) return;
 
     const tbody = table.querySelector("tbody");
-
     if (!tbody) return;
 
     if (!currentAlerts.length) {
-
         tbody.innerHTML = `
             <tr>
-                <td colspan="5" class="empty-state">
+                <td colspan="10" class="empty-state">
                     No vulnerabilities found.
                 </td>
-            </tr>
-        `;
-
+            </tr>`;
         return;
     }
+
+    const cweDescriptions = {
+        "79": "Cross-Site Scripting (XSS)",
+        "89": "SQL Injection",
+        "22": "Path Traversal",
+        "78": "OS Command Injection",
+        "287": "Improper Authentication",
+        "200": "Exposure of Sensitive Information",
+        "352": "Cross-Site Request Forgery (CSRF)",
+        "918": "Server-Side Request Forgery (SSRF)",
+        "502": "Deserialization of Untrusted Data",
+        "264": "Permissions, Privileges, and Access Controls"
+    };
 
     tbody.innerHTML = "";
 
     currentAlerts.forEach(alert => {
 
-        const risk = String(
-            alert.risk || "Informational"
-        ).toLowerCase();
+        const risk = String(alert.risk || "Informational").toLowerCase();
 
-        const cls = [
-            "critical",
-            "high",
-            "medium",
-            "low"
-        ].includes(risk) ? risk : "low";
+        const cls = ["critical", "high", "medium", "low"].includes(risk)
+            ? risk : "low";
+
+        const rawCwe = String(alert.cweid || alert.cweId || "");
+
+        const cweNumber = rawCwe.replace(/^CWE-/i, "");
+
+        const cweId = cweNumber && cweNumber !== "0"
+            ? "CWE-" + cweNumber
+            : "Not identified";
+
+        const cweDescription =
+            alert.cweDescription ||
+            cweDescriptions[cweNumber] ||
+            "Description unavailable";
+
+        const cveId = alert.cveId || "Not identified";
+
+        const cvssScore =
+            alert.cvssScore == null ? "N/A" : alert.cvssScore;
+
+        const cvssSeverity = alert.cvssSeverity || "N/A";
+        const mappingStatus = alert.mappingStatus || "Not mapped";
 
         const row = document.createElement("tr");
 
         row.innerHTML = `
-            <td>
-                <span class="severity ${cls}">
-                    ${escapeHTML(alert.risk || "Informational")}
-                </span>
-            </td>
-
+            <td><span class="severity ${cls}">
+                ${escapeHTML(alert.risk || "Informational")}
+            </span></td>
             <td>${escapeHTML(alert.alert || "Unknown")}</td>
-
             <td>${escapeHTML(alert.description || "No description")}</td>
-
             <td>${escapeHTML(alert.url || currentTarget)}</td>
-
-            <td>Detected</td>
+            <td>${escapeHTML(cweId)}</td>
+            <td>${escapeHTML(cweDescription)}</td>
+            <td>${escapeHTML(cveId)}</td>
+            <td>${escapeHTML(String(cvssScore))}</td>
+            <td>${escapeHTML(cvssSeverity)}</td>
+            <td>${escapeHTML(mappingStatus)}</td>
         `;
 
         tbody.appendChild(row);
-
     });
-
 }
-
-
-function refreshAllVulnerabilityTables() {
-
-    const tables = document.querySelectorAll("#vulnerabilityTable");
-
-    tables.forEach(table => {
-        renderVulnerabilityTable(table);
-    });
-
-    filterTable();
-}
-
-
 function resetDashboard() {
 
     currentAlerts = [];
@@ -1815,7 +1849,7 @@ function resetDashboard() {
 
     updateStatistics(0, 0, 0, 0, 0);
 
-    refreshAllVulnerabilityTables();
+    window.refreshAllVulnerabilityTables();
 
     const tbody = document.querySelector(
         "#dashboardView #vulnerabilityTable tbody"
@@ -1824,13 +1858,23 @@ function resetDashboard() {
     if (tbody) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="5" class="empty-state">
+                <td colspan="8" class="empty-state">
                     Scan in progress...
                 </td>
             </tr>
         `;
     }
 }
+function refreshAllVulnerabilityTables() {
+
+    const tables = document.querySelectorAll("#vulnerabilityTable");
+
+    tables.forEach(function(table) {
+        renderVulnerabilityTable(table);
+    });
+
+}
+
 
 
 /* =====================================================
@@ -1873,25 +1917,12 @@ async function startScan() {
             throw new Error("URLs containing credentials are not allowed.");
         }
 
-        const host = parsedUrl.hostname.toLowerCase();
+        // Allow valid HTTP and HTTPS target domains.
+// Backend performs the final target security validation.
 
-        if (![
-            "localhost",
-            "127.0.0.1",
-            "host.docker.internal"
-        ].includes(host)) {
-
-            throw new Error(
-                "Only authorized local testing targets are allowed."
-            );
-        }
-
-        if (parsedUrl.port !== "8080") {
-
-            throw new Error(
-                "Local testing is allowed only on port 8080."
-            );
-        }
+if (!parsedUrl.hostname) {
+    throw new Error("Please enter a valid website URL.");
+}
 
         parsedUrl.hash = "";
 
@@ -1911,7 +1942,7 @@ async function startScan() {
     button.disabled = true;
     button.textContent = "Scanning...";
 
-    resetDashboard();
+    window.resetDashboard();
 
     try {
 
@@ -1961,22 +1992,23 @@ async function startScan() {
 
         const record = {
 
-            target: url,
+    target: url,
 
-            status: "Completed",
+    status: "Completed",
 
-            total:
-                currentCounts.critical +
-                currentCounts.high +
-                currentCounts.medium +
-                currentCounts.low,
+    total:
+        currentCounts.critical +
+        currentCounts.high +
+        currentCounts.medium +
+        currentCounts.low,
 
-            critical: currentCounts.critical,
-            high: currentCounts.high,
-            medium: currentCounts.medium,
-            low: currentCounts.low
-        };
+    critical: currentCounts.critical,
+    high: currentCounts.high,
+    medium: currentCounts.medium,
+    low: currentCounts.low,
 
+    alerts: currentAlerts
+};
         const saved = await saveHistory(record);
 
         if (!saved) {
@@ -2006,6 +2038,39 @@ async function startScan() {
         button.textContent = "Start Scan →";
     }
 }
+window.resetDashboard = function() {
+
+    currentAlerts = [];
+
+    currentCounts = {
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0
+    };
+
+    updateStatistics(0, 0, 0, 0, 0);
+
+    const tables = document.querySelectorAll(
+        "#vulnerabilityTable"
+    );
+
+    tables.forEach(function(table) {
+
+        const tbody = table.querySelector("tbody");
+
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="empty-state">
+                        Scan in progress...
+                    </td>
+                </tr>
+            `;
+        }
+
+    });
+};
 
 
 /* =====================================================
@@ -2055,7 +2120,7 @@ async function monitorActiveScan(scanId) {
 
     updateScannerStatus("Active Scan running");
 
-    for (let i = 1; i <= 300; i++) {
+    for (let i = 1; i <= 900; i++) {
 
         await delay(2000);
 
@@ -2088,7 +2153,22 @@ async function monitorActiveScan(scanId) {
 
 function displayVulnerabilities(alerts) {
 
-    currentAlerts = Array.isArray(alerts) ? alerts : [];
+    currentAlerts = (Array.isArray(alerts) ? alerts : []).map(alert => {
+
+        let risk = String(
+            alert.riskdesc || alert.risk || ""
+        ).toLowerCase();
+
+        if (risk === "3") risk = "high";
+        else if (risk === "2") risk = "medium";
+        else if (risk === "1") risk = "low";
+        else if (risk === "0") risk = "informational";
+
+        return {
+            ...alert,
+            risk: risk
+        };
+    });
 
     const counts = {
         critical: 0,
@@ -2101,7 +2181,7 @@ function displayVulnerabilities(alerts) {
 
         const risk = String(alert.risk || "").toLowerCase();
 
-        if (Object.hasOwn(counts, risk)) {
+        if (Object.prototype.hasOwnProperty.call(counts, risk)) {
             counts[risk]++;
         }
     });
@@ -2124,7 +2204,6 @@ function displayVulnerabilities(alerts) {
 
     refreshAllVulnerabilityTables();
 }
-
 
 /* =====================================================
    TABLE SEARCH
@@ -2219,8 +2298,6 @@ async function saveHistory(record) {
 
         await loadDashboardStats();
 
-        await renderRecentScans();
-
         return true;
 
     } catch (error) {
@@ -2252,67 +2329,7 @@ async function fetchHistory() {
    RECENT SCANS ON DASHBOARD
 ===================================================== */
 
-async function renderRecentScans() {
 
-    const container = getElement("recentScans");
-
-    if (!container) return;
-
-    try {
-
-        const history = await fetchHistory();
-
-        // Avoid updating a removed or replaced page.
-        const currentContainer = getElement("recentScans");
-
-        if (!currentContainer) return;
-
-        if (!history.length) {
-
-            currentContainer.innerHTML =
-                '<div class="empty-state">No scan history available.</div>';
-
-            return;
-        }
-
-        currentContainer.innerHTML = "";
-
-        history.slice(0, 5).forEach(scan => {
-
-            const item = document.createElement("div");
-
-            item.className = "activity-item";
-
-            item.innerHTML = `
-
-                <div class="activity-info">
-
-                    <strong>${escapeHTML(scan.target_url)}</strong>
-
-                    <span>${escapeHTML(formatDate(scan.scan_date))}</span>
-
-                </div>
-
-                <div class="activity-badge">
-                    ${escapeHTML(scan.scan_status)}
-                </div>
-
-            `;
-
-            currentContainer.appendChild(item);
-        });
-
-    } catch (error) {
-
-        console.error("Recent scans error:", error);
-
-        if (getElement("recentScans")) {
-
-            getElement("recentScans").innerHTML =
-                '<div class="empty-state">Unable to load recent scans.</div>';
-        }
-    }
-}
 
 
 /* =====================================================
@@ -2321,13 +2338,23 @@ async function renderRecentScans() {
 
 function calculateRiskScore() {
 
-    return Math.min(
+    const total =
+        currentCounts.critical +
+        currentCounts.high +
+        currentCounts.medium +
+        currentCounts.low;
+
+    if (total === 0) {
+        return 0;
+    }
+
+    const weightedScore =
         currentCounts.critical * 10 +
         currentCounts.high * 7 +
         currentCounts.medium * 4 +
-        currentCounts.low,
-        100
-    );
+        currentCounts.low * 1;
+
+    return Math.round((weightedScore / (total * 10)) * 100);
 }
 
 
@@ -2594,80 +2621,67 @@ async function showScanHistory() {
 
             return;
         }
-
         currentBox.innerHTML = `
 
-            <div class="history-table-wrapper">
+    <div class="history-table-wrapper">
 
-                <table>
+        <table>
 
-                    <thead>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Target URL</th>
+                    <th>Scan Date</th>
+                    <th>Status</th>
+                    <th>Total</th>
+                    <th>Critical</th>
+                    <th>High</th>
+                    <th>Medium</th>
+                    <th>Low</th>
+                </tr>
+            </thead>
 
-                        <tr>
-                            <th>ID</th>
-                            <th>Target URL</th>
-                            <th>Scan Date</th>
-                            <th>Status</th>
-                            <th>Total</th>
-                            <th>Critical</th>
-                            <th>High</th>
-                            <th>Medium</th>
-                            <th>Low</th>
-                        </tr>
+            <tbody>
 
-                    </thead>
+                ${rows.map(scan => `
 
-                    <tbody>
+                    <tr>
 
-                        ${rows.map(scan => `
+                        <td>${escapeHTML(scan.id)}</td>
 
-                            <tr>
+                        <td style="max-width:220px;word-break:break-all;">
+                            ${escapeHTML(scan.targetUrl || "")}
+                        </td>
 
-                                <td>${escapeHTML(scan.id)}</td>
+                        <td>
+                            ${escapeHTML(formatDate(scan.scanDate))}
+                        </td>
 
-                                <td style="max-width:220px;word-break:break-all;">
-                                    ${escapeHTML(scan.target_url)}
-                                </td>
+                        <td>
+                            ${escapeHTML(scan.scanStatus || "")}
+                        </td>
 
-                                <td>
-                                    ${escapeHTML(formatDate(scan.scan_date))}
-                                </td>
+                        <td>${Number(scan.totalVulnerabilities) || 0}</td>
 
-                                <td>
-                                    ${escapeHTML(scan.scan_status)}
-                                </td>
+                        <td>${Number(scan.criticalCount) || 0}</td>
 
-                                <td>
-                                    ${Number(scan.total_vulnerabilities) || 0}
-                                </td>
+                        <td>${Number(scan.highCount) || 0}</td>
 
-                                <td>
-                                    ${Number(scan.critical_count) || 0}
-                                </td>
+                        <td>${Number(scan.mediumCount) || 0}</td>
 
-                                <td>
-                                    ${Number(scan.high_count) || 0}
-                                </td>
+                        <td>${Number(scan.lowCount) || 0}</td>
 
-                                <td>
-                                    ${Number(scan.medium_count) || 0}
-                                </td>
+                    </tr>
 
-                                <td>
-                                    ${Number(scan.low_count) || 0}
-                                </td>
+                `).join("")}
 
-                            </tr>
+            </tbody>
 
-                        `).join("")}
+        </table>
 
-                    </tbody>
+    </div>
 
-                </table>
-
-            </div>
-
-        `;
+`;
 
     } catch (error) {
 
@@ -3120,12 +3134,19 @@ async function showZap() {
     } catch (error) {
         console.error("ZAP statistics error:", error);
     }
+let scannerStatus = "Disconnected";
 
-    const scanner = getElement("scannerDetails");
+try {
+    const connection = await apiRequest("/api/scan/status");
 
-    const scannerStatus = scanner
-        ? scanner.innerText.trim()
-        : "Scanner information unavailable";
+    scannerStatus = connection.version?.version
+        ? `Connected (v${connection.version.version})`
+        : "Connected";
+
+} catch (error) {
+    console.error("ZAP connection error:", error);
+    scannerStatus = "Disconnected";
+}
 
     const total = Number(stats.total_vulnerabilities) || 0;
     const scans = Number(stats.total_scans) || 0;
@@ -3890,7 +3911,1325 @@ async function showZap() {
 /* =====================================================
    SECURITY REPORTS PAGE
 ===================================================== */
+/* =====================================================
+   SOURCE CODE SECURITY SCANNER
+===================================================== */
 
+/* =====================================================
+   SOURCE CODE SECURITY SCANNER
+===================================================== */
+
+function showSourceCodeScanner() {
+
+    setPage(
+        "Source Code Scanner",
+        "Upload Java source files and detect potential security vulnerabilities.",
+
+        `
+        <section class="page-panel" id="source-code-scanner">
+
+            <style>
+
+                /* MAIN PAGE */
+
+                #source-code-scanner {
+                    color: #334155;
+                }
+
+                #source-code-scanner * {
+                    box-sizing: border-box;
+                }
+
+                /* MAIN HEADER */
+
+                #source-code-scanner .scanner-box {
+                    background: #ffffff;
+                    border: 1px solid #dbe3ed;
+                    border-radius: 12px;
+                    padding: 24px;
+                    margin-bottom: 22px;
+                    box-shadow: 0 2px 8px rgba(15,23,42,0.05);
+                }
+
+                #source-code-scanner h2,
+                #source-code-scanner h3,
+                #source-code-scanner h4 {
+                    color: #000000;
+                }
+
+                #source-code-scanner p {
+                    color: #334155;
+                    line-height: 1.7;
+                }
+                    #source-code-scanner .scanner-heading {
+    background-color: #102b50 !important;
+    background-image: none !important;
+    border-left: 5px solid #2563eb;
+    border-radius: 10px;
+    padding: 22px;
+    margin-bottom: 24px;
+}
+
+#source-code-scanner .scanner-label {
+    color: #bfdbfe !important;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+#source-code-scanner .scanner-heading h2 {
+    color: #ffffff !important;
+    font-size: 22px;
+    margin: 12px 0;
+    font-weight: 800;
+}
+
+#source-code-scanner .scanner-heading p {
+    color: #ffffff !important;
+}
+
+                /* UPLOAD SECTION */
+
+                #source-code-scanner .upload-panel {
+                    background: #ffffff;
+                    border: 1px solid #dbe3ed;
+                    border-radius: 12px;
+                    padding: 22px;
+                }
+
+                #source-code-scanner .upload-panel h3 {
+                    font-size: 18px;
+                    margin-bottom: 8px;
+                }
+
+                #source-code-scanner .upload-area {
+                    background: #f1f5fb;
+                    border: 2px dashed #2563a6;
+                    border-radius: 10px;
+                    padding: 32px 20px;
+                    text-align: center;
+                    cursor: pointer;
+                    margin-top: 20px;
+                    transition: 0.2s ease;
+                }
+
+                #source-code-scanner .upload-area:hover {
+                    background: #e6efff;
+                    border-color: #102b50;
+                }
+
+                #source-code-scanner .upload-icon {
+                    font-size: 38px;
+                    margin-bottom: 12px;
+                }
+
+                #source-code-scanner .upload-area h3 {
+                    color: #000000;
+                    margin-bottom: 10px;
+                }
+
+                #source-code-scanner .upload-area p {
+                    color: #334155;
+                    font-size: 13px;
+                }
+
+                /* BUTTONS */
+
+                #source-code-scanner .primary-btn,
+                #source-code-scanner .scan-button {
+                    background: linear-gradient(135deg, #102b50, #2563eb);
+                    color: #ffffff;
+                    border: none;
+                    border-radius: 8px;
+                    padding: 13px 22px;
+                    font-size: 13px;
+                    font-weight: 700;
+                    cursor: pointer;
+                    margin-top: 15px;
+                    transition: 0.2s ease;
+                }
+
+                #source-code-scanner .primary-btn:hover,
+                #source-code-scanner .scan-button:hover {
+                    background: #174b83;
+                }
+
+                #source-code-scanner button:disabled {
+                    opacity: 0.55;
+                    cursor: not-allowed;
+                }
+
+                #source-code-scanner #sourceScanButton {
+                    width: 100%;
+                }
+
+                /* FILE INFORMATION */
+
+                #source-code-scanner #sourceFileInfo {
+                    background: #eff6ff;
+                    border: 1px solid #bfdbfe;
+                    border-radius: 8px;
+                    padding: 12px;
+                    color: #102b50;
+                    font-size: 13px;
+                }
+
+                #source-code-scanner #sourceScanMessage {
+                    color: #102b50;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+
+                /* RESULTS */
+
+                #source-code-scanner #sourceScanResults {
+                    margin-top: 22px;
+                }
+
+                #source-code-scanner .result-card {
+                    background: #ffffff;
+                    border: 1px solid #dbe3ed;
+                    border-radius: 12px;
+                    padding: 22px;
+                    margin-bottom: 20px;
+                    box-shadow: 0 2px 8px rgba(15,23,42,0.05);
+                }
+
+                #source-code-scanner .result-title {
+                    color: #000000;
+                    font-size: 19px;
+                    font-weight: 800;
+                    margin-bottom: 18px;
+                }
+
+                /* SUMMARY */
+
+                #source-code-scanner .summary-grid {
+                    display: grid;
+                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                    gap: 15px;
+                    margin-top: 20px;
+                }
+
+                #source-code-scanner .summary-item {
+                    background: #edf4ff;
+                    border: 1px solid #cbdcf5;
+                    border-radius: 10px;
+                    padding: 18px;
+                    text-align: center;
+                    color: #334155;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+
+                #source-code-scanner .summary-item h3 {
+                    color: #102b50;
+                    font-size: 27px;
+                    margin-top: 10px;
+                }
+
+                /* VULNERABILITY DETAILS */
+
+                #source-code-scanner .finding-card {
+                    background: #f8fafc;
+                    border: 1px solid #dbe3ed;
+                    border-left: 5px solid #dc3545;
+                    border-radius: 10px;
+                    padding: 22px;
+                    margin-top: 18px;
+                }
+
+                #source-code-scanner .finding-card.medium {
+                    border-left-color: #d97706;
+                }
+
+                #source-code-scanner .finding-card h3 {
+                    color: #000000;
+                    font-size: 17px;
+                    margin-bottom: 15px;
+                }
+
+                #source-code-scanner .finding-card p {
+                    color: #334155;
+                    font-size: 13px;
+                    line-height: 1.8;
+                    margin: 12px 0;
+                    overflow-wrap: anywhere;
+                }
+
+                #source-code-scanner .finding-card strong {
+                    color: #102b50;
+                }
+
+                #source-code-scanner .severity {
+                    color: #dc2626;
+                    font-weight: 800;
+                }
+
+                #source-code-scanner .medium-text {
+                    color: #b45309;
+                    font-weight: 800;
+                }
+
+                /* CODE BLOCKS */
+
+                #source-code-scanner .code-block {
+                    background: #eaf0f7;
+                    color: #102b50;
+                    border: 1px solid #cbd5e1;
+                    border-radius: 8px;
+                    padding: 15px;
+                    margin: 10px 0 18px;
+                    white-space: pre-wrap;
+                    overflow-wrap: anywhere;
+                    font-family: Consolas, monospace;
+                    font-size: 12px;
+                    line-height: 1.8;
+                }
+
+                @media(max-width: 600px) {
+
+                    #source-code-scanner .summary-grid {
+                        grid-template-columns: 1fr;
+                    }
+
+                    #source-code-scanner .scanner-box,
+                    #source-code-scanner .result-card {
+                        padding: 16px;
+                    }
+
+                }
+
+            </style>
+
+
+            <!-- PAGE HEADER -->
+
+            <div class="scanner-heading">
+                <div class="scanner-label">
+                    SECURITY ANALYSIS
+                </div>
+
+                <h2>
+                    Java Source Code Scanner
+                </h2>
+
+                <p>
+                    Analyze your Java source code and identify potential
+                    security vulnerabilities before deployment.
+                </p>
+
+            </div>
+
+
+            <!-- UPLOAD CARD -->
+
+            <div class="scanner-box">
+
+                <div class="upload-panel">
+
+                    <h3>
+                        Upload Your Source Code
+                    </h3>
+
+                    <p>
+                        Select a Java file to begin security analysis.
+                    </p>
+
+                    <div class="upload-area" id="sourceDropZone">
+
+                        <div class="upload-icon">
+                            📂
+                        </div>
+
+                        <h3>
+                            Choose Java File
+                        </h3>
+
+                        <p>
+                            Click here or drag and drop your .java file
+                        </p>
+
+                        <button
+                            type="button"
+                            class="primary-btn"
+                            id="sourceChooseButton">
+
+                            Choose File
+
+                        </button>
+
+                        <p style="font-size:12px;margin-top:12px;">
+                            Supported format: .java | Maximum size: 1 MB
+                        </p>
+
+                    </div>
+
+
+                    <input
+                        type="file"
+                        id="sourceJavaFile"
+                        accept=".java"
+                        style="display:none;"
+                    >
+
+
+                    <div
+                        id="sourceFileInfo"
+                        style="display:none;margin-top:15px;">
+                    </div>
+
+
+                    <button
+                        type="button"
+                        class="scan-button"
+                        id="sourceScanButton"
+                        disabled>
+
+                        🔍 Scan Source Code
+
+                    </button>
+
+
+                    <p id="sourceScanMessage" style="margin-top:18px;">
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <!-- SCAN RESULTS -->
+
+            <div id="sourceScanResults"></div>
+            <style>
+
+/* DARK NAVY BLUE CARDS */
+
+#source-code-scanner .result-card,
+#source-code-scanner .result-card.critical,
+#source-code-scanner .result-card.high,
+#source-code-scanner .result-card.medium,
+#source-code-scanner .result-card.low,
+#source-code-scanner .summary-item,
+#source-code-scanner .finding-card,
+#source-code-scanner .finding-card.medium {
+    background: #102b50 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border: 1px solid #244b78 !important;
+    border-radius: 12px;
+}
+
+/* CARD HEADINGS AND TEXT */
+
+#source-code-scanner .result-card h2,
+#source-code-scanner .result-card h3,
+#source-code-scanner .summary-item h2,
+#source-code-scanner .summary-item h3,
+#source-code-scanner .finding-card h2,
+#source-code-scanner .finding-card h3,
+#source-code-scanner .finding-card h4,
+#source-code-scanner .result-card p,
+#source-code-scanner .summary-item p,
+#source-code-scanner .finding-card p {
+    color: #ffffff !important;
+}
+
+/* CODE BLOCKS */
+
+#source-code-scanner .code-block {
+    background: #091c35 !important;
+    color: #e2e8f0 !important;
+    border: 1px solid #244b78 !important;
+    border-radius: 8px;
+}
+
+/* DARK BLUE UPLOAD BOX */
+
+#source-code-scanner .upload-area {
+    background: #102b50 !important;
+    background-image: none !important;
+    border: 2px dashed #60a5fa !important;
+    border-radius: 14px;
+    color: #ffffff !important;
+    padding: 30px;
+}
+
+#source-code-scanner .upload-area h2,
+#source-code-scanner .upload-area h3,
+#source-code-scanner .upload-area p {
+    color: #ffffff !important;
+}
+
+#source-code-scanner .upload-area:hover {
+    background: #173b68 !important;
+    background-image: none !important;
+    border-color: #93c5fd !important;
+}
+
+</style>
+        </section>
+        `
+    );
+
+
+    // ELEMENT REFERENCES
+
+    const fileInput = document.getElementById("sourceJavaFile");
+    const dropZone = document.getElementById("sourceDropZone");
+    const chooseButton = document.getElementById("sourceChooseButton");
+    const fileInfo = document.getElementById("sourceFileInfo");
+    const scanButton = document.getElementById("sourceScanButton");
+    const message = document.getElementById("sourceScanMessage");
+    const results = document.getElementById("sourceScanResults");
+
+
+    // HTML ESCAPING
+
+    function safeHTML(value) {
+
+        return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+
+    // FILE VALIDATION
+
+    function validateFile(file) {
+
+        if (!file) {
+            return false;
+        }
+
+        if (!file.name.toLowerCase().endsWith(".java")) {
+
+            message.textContent =
+                "❌ Please upload a Java (.java) file.";
+
+            return false;
+        }
+
+        if (file.size > 1024 * 1024) {
+
+            message.textContent =
+                "❌ File size must not exceed 1 MB.";
+
+            return false;
+        }
+
+        return true;
+    }
+
+
+    // FILE INFORMATION
+
+    function updateFileInfo(file) {
+
+        if (!file) {
+
+            fileInfo.style.display = "none";
+            scanButton.disabled = true;
+
+            return;
+        }
+
+        fileInfo.style.display = "block";
+
+        fileInfo.textContent =
+            "📄 " + file.name +
+            " | " + (file.size / 1024).toFixed(2) + " KB";
+
+        scanButton.disabled = false;
+
+        message.textContent = "";
+        results.innerHTML = "";
+    }
+
+
+    // CHOOSE FILE
+
+    chooseButton.addEventListener("click", function (event) {
+
+        event.stopPropagation();
+
+        fileInput.click();
+
+    });
+
+
+    // FILE SELECTION
+
+    fileInput.addEventListener("change", function () {
+
+        const file = fileInput.files[0];
+
+        if (!validateFile(file)) {
+
+            fileInput.value = "";
+            updateFileInfo(null);
+
+            return;
+        }
+
+        updateFileInfo(file);
+
+    });
+
+
+    // OPEN FILE SELECTOR
+
+    dropZone.addEventListener("click", function () {
+
+        fileInput.click();
+
+    });
+
+
+    // DRAG AND DROP
+
+    dropZone.addEventListener("dragover", function (event) {
+
+        event.preventDefault();
+
+        dropZone.style.background = "#dbeafe";
+
+    });
+
+
+    dropZone.addEventListener("dragleave", function () {
+
+        dropZone.style.background = "#f1f5fb";
+
+    });
+
+
+    dropZone.addEventListener("drop", function (event) {
+
+        event.preventDefault();
+
+        dropZone.style.background = "#f1f5fb";
+
+        const file = event.dataTransfer.files[0];
+
+        if (!validateFile(file)) {
+            return;
+        }
+
+        const transfer = new DataTransfer();
+
+        transfer.items.add(file);
+
+        fileInput.files = transfer.files;
+
+        updateFileInfo(file);
+
+    });
+
+
+    // DISPLAY VULNERABILITIES
+
+    function displayVulnerabilities(findings) {
+
+        if (!findings || findings.length === 0) {
+
+            return `
+                <div class="result-card">
+
+                    <h2 class="result-title">
+                        🔎 Vulnerability Details
+                    </h2>
+
+                    <h3 style="color:#15803d;">
+                        ✅ No vulnerabilities detected!
+                    </h3>
+
+                    <p>
+                        The scanner did not identify any vulnerabilities
+                        matching its current detection rules.
+                    </p>
+
+                </div>
+            `;
+        }
+
+        let html = `
+
+            <div class="result-card">
+
+                <h2 class="result-title">
+                    🔎 Detailed Vulnerability Analysis
+                </h2>
+
+        `;
+
+        findings.forEach(function (finding, index) {
+
+            const severity = finding.severity || "UNKNOWN";
+
+            const mediumClass =
+                severity.toUpperCase() === "MEDIUM" ? "medium" : "";
+
+            html += `
+
+                <div class="finding-card ${mediumClass}">
+
+                    <h3>
+                        ${index + 1}.
+                        ${safeHTML(
+                            finding.name ||
+                            finding.vulnerabilityName ||
+                            "Security Vulnerability"
+                        )}
+                    </h3>
+
+
+                    <p>
+                        <strong>Severity:</strong>
+
+                        <span class="${
+                            severity.toUpperCase() === "MEDIUM"
+                            ? "medium-text"
+                            : "severity"
+                        }">
+
+                            ${safeHTML(severity)}
+
+                        </span>
+                    </p>
+
+
+                    <p>
+                        <strong>📍 Line Number:</strong>
+                        ${safeHTML(finding.lineNumber != null ? finding.line : "N/A")}
+                    </p>
+
+
+                    <p>
+                        <strong>Vulnerable Code:</strong>
+                    </p>
+
+                    <div class="code-block">
+                        ${safeHTML(
+                            finding.code ||
+                            finding.vulnerableCode ||
+                            "Not available"
+                        )}
+                    </div>
+
+
+                    <p>
+                        <strong>📖 Vulnerability Description:</strong><br>
+
+                        ${safeHTML(
+                            finding.description ||
+                            "No description available."
+                        )}
+                    </p>
+
+
+                    <p>
+                        <strong>⚠️ Security Impact:</strong><br>
+
+                        ${safeHTML(
+                            finding.impact ||
+                            finding.securityImpact ||
+                            "Impact information unavailable."
+                        )}
+                    </p>
+
+
+                    <p>
+                        <strong>🛡 Recommended Solution:</strong><br>
+
+                        ${safeHTML(
+                            finding.recommendation ||
+                            "No recommendation available."
+                        )}
+                    </p>
+
+
+                    <p>
+                        <strong>✅ Secure Code Example:</strong>
+                    </p>
+
+                    <div class="code-block">
+                        ${safeHTML(
+                            finding.secureExample ||
+                            "No secure example available."
+                        )}
+                    </div>
+
+                </div>
+
+            `;
+
+        });
+
+        html += "</div>";
+
+        return html;
+    }
+
+
+    // SCAN BUTTON
+
+    scanButton.addEventListener("click", async function () {
+
+        const file = fileInput.files[0];
+
+        if (!validateFile(file)) {
+            return;
+        }
+
+        scanButton.disabled = true;
+
+        message.textContent =
+            "⏳ Scanning Java source code...";
+
+        results.innerHTML = "";
+
+        try {
+
+            const formData = new FormData();
+
+            formData.append("file", file);
+
+
+            const response = await fetch("/api/source-scan/upload", {
+
+                method: "POST",
+
+                body: formData
+
+            });
+
+
+            const result = await response.json();
+
+
+            if (!response.ok) {
+
+                throw new Error(
+                    result.message ||
+                    result.error ||
+                    "Source code scan failed."
+                );
+
+            }
+
+
+            message.textContent =
+                "✅ Scan completed successfully!";
+
+
+            const findings = Array.isArray(result.findings)
+                ? result.findings
+                : [];
+
+            const total = result.totalFindings != null ? result.totalFindings : findings.length;
+const high = result.high != null ? result.high : 0;
+const medium = result.medium != null ? result.medium : 0;
+
+            // DISPLAY SCAN SUMMARY AND DETAILED FINDINGS
+
+            results.innerHTML = `
+
+                <div class="result-card">
+
+                    <h2 class="result-title">
+                        📊 Security Scan Summary
+                    </h2>
+
+
+                    <p>
+                        <strong>File:</strong>
+                        ${safeHTML(result.filename || file.name)}
+                    </p>
+
+
+                    <p>
+                        <strong>Status:</strong>
+                        ${safeHTML(result.status || "Completed")}
+                    </p>
+
+
+                    <div class="summary-grid">
+
+                        <div class="summary-item">
+
+                            Total Findings
+
+                            <h3>${safeHTML(total)}</h3>
+
+                        </div>
+
+
+                        <div class="summary-item">
+
+                            High Severity
+
+                            <h3>${safeHTML(high)}</h3>
+
+                        </div>
+
+
+                        <div class="summary-item">
+
+                            Medium Severity
+
+                            <h3>${safeHTML(medium)}</h3>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                ${displayVulnerabilities(findings)}
+
+            `;
+
+
+        } catch (error) {
+
+            message.textContent =
+                "❌ " + error.message;
+
+        } finally {
+
+            scanButton.disabled = false;
+
+        }
+
+    });
+
+}
+/* =====================================================
+   SOURCE CODE SCAN HISTORY
+===================================================== */
+
+async function showSourceScanHistory() {
+
+    setPage(
+        "Source Scan History",
+        "Review previous Java source code security scans and vulnerability details.",
+
+        `
+        <section id="source-scan-history" class="page-panel">
+
+            <style>
+
+                #source-scan-history {
+                    color: #eaf2ff;
+                }
+
+                #source-scan-history .history-hero {
+                    padding: 30px;
+                    border-radius: 18px;
+                    background: linear-gradient(135deg, #102b50, #174b83);
+                    border: 1px solid #285b91;
+                    margin-bottom: 25px;
+                }
+
+                #source-scan-history .history-hero h2 {
+                    color: #ffffff;
+                    font-size: 26px;
+                    margin: 0 0 10px;
+                }
+
+                #source-scan-history .history-hero p {
+                    color: #d5e7ff;
+                    line-height: 1.7;
+                    margin: 0;
+                }
+
+                #source-scan-history .history-panel {
+                    background: linear-gradient(145deg, #142b49, #102039);
+                    border: 1px solid #294766;
+                    border-radius: 16px;
+                    padding: 24px;
+                    margin-bottom: 22px;
+                }
+
+                #source-scan-history .history-panel h3 {
+                    color: #ffffff;
+                    margin: 0 0 8px;
+                    font-size: 19px;
+                }
+
+                #source-scan-history .history-subtitle {
+                    color: #a9bfd8;
+                    font-size: 13px;
+                    margin-bottom: 22px;
+                }
+
+                #source-scan-history .history-table-wrapper {
+                    overflow-x: auto;
+                }
+
+                #source-scan-history table {
+                    width: 100%;
+                    border-collapse: collapse;
+                    min-width: 750px;
+                }
+
+                #source-scan-history thead {
+                    background: #1d4269;
+                }
+
+                #source-scan-history th {
+                    color: #ffffff;
+                    padding: 15px 12px;
+                    text-align: center;
+                    font-size: 13px;
+                    white-space: nowrap;
+                }
+
+                #source-scan-history td {
+                    padding: 15px 12px;
+                    color: #d5e7ff;
+                    text-align: center;
+                    border-bottom: 1px solid #294766;
+                    font-size: 13px;
+                }
+
+                #source-scan-history tbody tr:hover {
+                    background: rgba(59, 130, 246, 0.12);
+                }
+
+                #source-scan-history .history-id {
+                    color: #60a5fa;
+                    font-weight: bold;
+                }
+
+                #source-scan-history .history-high {
+                    color: #ff7070;
+                    font-weight: bold;
+                }
+
+                #source-scan-history .history-medium {
+                    color: #fbbf24;
+                    font-weight: bold;
+                }
+
+                #source-scan-history .history-total {
+                    color: #60a5fa;
+                    font-weight: bold;
+                }
+
+                #source-scan-history .history-btn {
+                    background: linear-gradient(135deg, #1685e8, #2563eb);
+                    color: white;
+                    border: none;
+                    padding: 10px 15px;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    font-size: 12px;
+                    font-weight: 600;
+                    transition: 0.25s ease;
+                    white-space: nowrap;
+                }
+
+                #source-scan-history .history-btn:hover {
+                    transform: translateY(-2px);
+                    box-shadow: 0 5px 14px rgba(37,99,235,0.35);
+                }
+
+                #source-scan-history .history-message {
+                    color: #c4d5e9;
+                    padding: 20px 0;
+                    text-align: center;
+                }
+
+                #source-scan-history .history-detail-card {
+                    background: linear-gradient(145deg, #142b49, #102039);
+                    border: 1px solid #294766;
+                    border-radius: 15px;
+                    padding: 23px;
+                    margin-top: 18px;
+                }
+
+                #source-scan-history .history-detail-card h3 {
+                    color: #60a5fa;
+                    margin-bottom: 17px;
+                }
+
+                #source-scan-history .history-detail-card p {
+                    color: #d5e7ff;
+                    line-height: 1.7;
+                    margin: 12px 0;
+                }
+
+                #source-scan-history .history-detail-card pre {
+                    background: #091a2e;
+                    color: #d5e7ff;
+                    border: 1px solid #294766;
+                    padding: 15px;
+                    border-radius: 9px;
+                    overflow-x: auto;
+                    white-space: pre-wrap;
+                    word-break: break-word;
+                }
+
+                #source-scan-history .history-back {
+                    margin-bottom: 20px;
+                }
+
+            </style>
+
+
+            <div class="history-hero">
+
+                <div style="font-size:38px;margin-bottom:12px;">
+                    📂
+                </div>
+
+                <h2>Source Code Scan History</h2>
+
+                <p>
+                    Track previously scanned Java source files,
+                    review detected vulnerabilities and access
+                    detailed security recommendations.
+                </p>
+
+            </div>
+
+
+            <div class="history-panel">
+
+                <h3>📊 Previous Security Scans</h3>
+
+                <p class="history-subtitle">
+                    Stored scan records and vulnerability summaries.
+                </p>
+
+                <div id="sourceHistoryMessage" class="history-message">
+                    Loading scan history...
+                </div>
+
+                <div id="sourceHistoryTable"></div>
+
+            </div>
+
+        </section>
+        `
+    );
+
+    await loadSourceScanHistory();
+}
+
+
+async function loadSourceScanHistory() {
+
+    const message = document.getElementById("sourceHistoryMessage");
+    const table = document.getElementById("sourceHistoryTable");
+
+    try {
+
+        const response = await fetch("/api/source-scan/history");
+
+        if (!response.ok) {
+            throw new Error("Unable to load scan history.");
+        }
+
+        const history = await response.json();
+
+        if (!history.length) {
+            message.textContent = "No source code scans found.";
+            return;
+        }
+
+        message.textContent = "";
+
+        table.innerHTML = `
+            <div class="history-table-wrapper">
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Filename</th>
+                            <th>Scan Date</th>
+                            <th>Status</th>
+                            <th>Total</th>
+                            <th>High</th>
+                            <th>Medium</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+
+                        ${history.map(scan => `
+                            <tr>
+
+                                <td class="history-id">
+                                    #${scan.id}
+                                </td>
+
+                                <td>
+                                    ${escapeSourceHistory(scan.filename)}
+                                </td>
+
+                                <td>
+                                    ${escapeSourceHistory(scan.scanDate)}
+                                </td>
+
+                                <td>
+                                    ${escapeSourceHistory(scan.scanStatus)}
+                                </td>
+
+                                <td class="history-total">
+                                    ${scan.totalFindings}
+                                </td>
+
+                                <td class="history-high">
+                                    ${scan.highCount}
+                                </td>
+
+                                <td class="history-medium">
+                                    ${scan.mediumCount}
+                                </td>
+
+                                <td>
+                                    <button
+                                        class="history-btn"
+                                        onclick="viewSourceScanDetails(${Number(scan.id)})">
+
+                                        View Details →
+
+                                    </button>
+                                </td>
+
+                            </tr>
+                        `).join("")}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+        `;
+
+    } catch (error) {
+
+        message.textContent = error.message;
+
+        console.error(error);
+    }
+}
+
+
+function escapeSourceHistory(value) {
+
+    return String(value == null ? "" : value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+
+}
+
+
+async function viewSourceScanDetails(scanId) {
+
+    try {
+
+        const response = await fetch(
+            `/api/source-scan/history/${scanId}/findings`
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to load vulnerability details.");
+        }
+
+        const findings = await response.json();
+
+        const container = document.getElementById("sourceHistoryTable");
+
+        container.innerHTML = `
+
+            <button
+                class="history-btn history-back"
+                onclick="loadSourceScanHistory()">
+
+                ← Back to History
+
+            </button>
+
+            <h3 style="color:#ffffff;margin:20px 0;">
+                🔍 Vulnerability Details - Scan #${scanId}
+            </h3>
+
+            ${findings.length ? findings.map(item => `
+
+                <div class="history-detail-card">
+
+                    <h3>
+                        ${escapeSourceHistory(item.vulnerabilityName)}
+                    </h3>
+
+                    <p>
+                        <b>Severity:</b>
+                        ${escapeSourceHistory(item.severity)}
+                    </p>
+
+                    <p>
+                        <b>Line Number:</b>
+                        ${item.lineNumber}
+                    </p>
+
+                    <p><b>Vulnerable Code:</b></p>
+
+                    <pre>${escapeSourceHistory(item.vulnerableCode)}</pre>
+
+                    <p>
+                        <b>Description:</b><br>
+                        ${escapeSourceHistory(item.description)}
+                    </p>
+
+                    <p>
+                        <b>Security Impact:</b><br>
+                        ${escapeSourceHistory(item.securityImpact)}
+                    </p>
+
+                    <p>
+                        <b>Recommendation:</b><br>
+                        ${escapeSourceHistory(item.recommendation)}
+                    </p>
+
+                    <p><b>Secure Example:</b></p>
+
+                    <pre>${escapeSourceHistory(item.secureExample)}</pre>
+
+                </div>
+
+            `).join("") : `
+
+                <div class="history-detail-card">
+                    <p>No vulnerabilities found for this scan.</p>
+                </div>
+
+            `}
+
+        `;
+
+    } catch (error) {
+
+        alert(error.message);
+
+        console.error(error);
+    }
+}
 function showSecurityReports() {
 
     setPage(
@@ -6209,7 +7548,622 @@ function showVulnerabilities() {
 /* =====================================================
    NAVIGATION CONTROLLER
 ===================================================== */
+/* =====================================================
+   SECURITY PREVENTION CENTER
+===================================================== */
 
+function showSecurityPrevention() {
+
+    const topics = [
+        {
+            title: "SQL Injection Prevention",
+            icon: "🗄️",
+            risk: "Database attacks",
+            description: "Prevent attackers from injecting malicious SQL commands.",
+            insecure: 'String query = "SELECT * FROM users WHERE name = \'" + name + "\'";',
+            secure: 'PreparedStatement ps = connection.prepareStatement("SELECT * FROM users WHERE name = ?");\nps.setString(1, name);'
+        },
+        {
+            title: "Cross-Site Scripting (XSS)",
+            icon: "🌐",
+            risk: "Browser attacks",
+            description: "Prevent malicious scripts from executing in users' browsers.",
+            insecure: 'element.innerHTML = userInput;',
+            secure: 'element.textContent = userInput;'
+        },
+        {
+            title: "Password Security",
+            icon: "🔐",
+            risk: "Credential theft",
+            description: "Never store passwords as plain text. Use strong password hashing.",
+            insecure: 'String password = userPassword;\nstore(password);',
+            secure: 'String hashedPassword = BCrypt.hashpw(password, BCrypt.gensalt());'
+        },
+        {
+            title: "Authentication Protection",
+            icon: "🛡️",
+            risk: "Unauthorized access",
+            description: "Use strong authentication, account lockout and multi-factor authentication.",
+            insecure: 'if (username.equals(inputUsername)) {\n    allowAccess();\n}',
+            secure: 'Authenticate using Spring Security.\nRequire verified credentials and MFA.'
+        },
+        {
+            title: "Command Injection Prevention",
+            icon: "💻",
+            risk: "System compromise",
+            description: "Avoid passing untrusted user input directly to operating-system commands.",
+            insecure: 'Runtime.getRuntime().exec("cmd /c " + userInput);',
+            secure: 'Avoid shell execution. Use safe APIs and strictly validate allowed inputs.'
+        },
+        {
+            title: "Insecure Deserialization",
+            icon: "📦",
+            risk: "Remote code execution",
+            description: "Never deserialize untrusted objects without strict validation.",
+            insecure: 'ObjectInputStream in = new ObjectInputStream(inputStream);\nObject obj = in.readObject();',
+            secure: 'Prefer JSON with trusted DTO classes and strict type validation.'
+        },
+        {
+            title: "Sensitive Data Protection",
+            icon: "🔑",
+            risk: "Information leakage",
+            description: "Never hardcode passwords, API keys or database credentials.",
+            insecure: 'String dbPassword = "admin123";',
+            secure: 'String dbPassword = System.getenv("DB_PASSWORD");'
+        },
+        {
+            title: "HTTPS & Security Headers",
+            icon: "🔒",
+            risk: "Network attacks",
+            description: "Use HTTPS and configure security headers to protect communication.",
+            insecure: 'Allow HTTP connections without security headers.',
+            secure: 'Use HTTPS, HSTS, Content-Security-Policy and X-Content-Type-Options.'
+        }
+    ];
+
+    const saved = JSON.parse(
+        localStorage.getItem("securescan_prevention_checks") || "[]"
+    );
+
+    setPage(
+        "Security Prevention",
+        "Identify security risks and learn how to prevent common application vulnerabilities.",
+
+        `
+        <section id="security-prevention" class="page-panel">
+
+            <style>
+                #security-prevention {
+                    color: #eaf2ff;
+                }
+
+                #security-prevention .prevention-hero {
+                    background: linear-gradient(135deg,#102b50,#174b83);
+                    padding: 30px;
+                    border-radius: 18px;
+                    border: 1px solid #285b91;
+                    margin-bottom: 24px;
+                }
+
+                #security-prevention h2,
+#security-prevention h3 {
+    color: #000000;
+}
+                #security-prevention h2.guidelines-heading {
+    color: #000000 !important;
+}
+
+                #security-prevention .prevention-hero p {
+                    color: #d5e7ff;
+                    line-height: 1.7;
+                }
+
+                #security-prevention .prevention-stats {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit,minmax(180px,1fr));
+                    gap: 18px;
+                    margin-bottom: 25px;
+                }
+
+                #security-prevention .stat-card {
+                    background: linear-gradient(145deg,#142b49,#102039);
+                    padding: 23px;
+                    border-radius: 15px;
+                    border: 1px solid #294766;
+                }
+
+                #security-prevention .stat-card strong {
+                    display: block;
+                    font-size: 30px;
+                    color: #60a5fa;
+                    margin-top: 10px;
+                }
+
+                #security-prevention .prevention-card {
+                    background: linear-gradient(145deg,#142b49,#102039);
+                    border: 1px solid #294766;
+                    border-radius: 15px;
+                    padding: 22px;
+                    margin-bottom: 17px;
+                }
+
+                #security-prevention .prevention-card h3 {
+    font-size: 18px;
+    margin-bottom: 10px;
+    color: #ffffff !important;
+}
+
+                #security-prevention .prevention-card p {
+                    color: #b9cce2;
+                    line-height: 1.6;
+                }
+
+                #security-prevention pre {
+                    background: #08172b;
+                    color: #d5e7ff;
+                    padding: 15px;
+                    border-radius: 9px;
+                    overflow-x: auto;
+                    white-space: pre-wrap;
+                    font-size: 12px;
+                    line-height: 1.6;
+                }
+
+                #security-prevention .secure-label {
+                    color: #4ade80;
+                    font-weight: bold;
+                }
+
+                #security-prevention .insecure-label {
+                    color: #f87171;
+                    font-weight: bold;
+                }
+
+                #security-prevention .check-label {
+                    color: #d5e7ff;
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    margin-top: 15px;
+                    cursor: pointer;
+                }
+
+                #security-prevention input[type="checkbox"] {
+                    width: 17px;
+                    height: 17px;
+                    accent-color: #2563eb;
+                }
+
+                #security-prevention .progress-track {
+                    height: 10px;
+                    background: #263d58;
+                    border-radius: 10px;
+                    overflow: hidden;
+                    margin-top: 12px;
+                }
+
+                #security-prevention .progress-fill {
+                    height: 100%;
+                    width: 0%;
+                    background: #22c55e;
+                    transition: width .3s;
+                }
+
+                #security-prevention .prevention-card:hover {
+                    border-color: #4299e1;
+                }
+            </style>
+
+            <div class="prevention-hero">
+                <div style="font-size:40px;">🛡️</div>
+                <h2>Security Prevention Center</h2>
+                <p>
+                    Strengthen your application security through secure coding
+                    practices, preventive controls and industry-standard
+                    security recommendations.
+                </p>
+                <strong>Secure your application before attackers exploit it.</strong>
+            </div>
+
+            <div class="prevention-stats">
+
+                <div class="stat-card">
+                    Total Prevention Controls
+                    <strong>8</strong>
+                </div>
+
+                <div class="stat-card">
+                    Completed Controls
+                    <strong id="preventionCompleted">0</strong>
+                </div>
+
+                <div class="stat-card">
+                    Pending Controls
+                    <strong id="preventionPending">8</strong>
+                </div>
+
+                <div class="stat-card">
+                    Completion
+                    <strong id="preventionPercent">0%</strong>
+                </div>
+
+            </div>
+
+            <div class="prevention-card">
+                <h3>📊 Security Improvement Progress</h3>
+                <p>Track the prevention controls you have implemented.</p>
+
+                <div class="progress-track">
+                    <div class="progress-fill" id="preventionProgress"></div>
+                </div>
+            </div>
+
+                <h2 style="margin:25px 0 18px;">
+    <span style="color:#000000 !important;">
+        Security Prevention Guidelines
+    </span>
+</h2>
+<div id="latestScanPrevention" class="prevention-card">
+
+    <h3>🎯 Recommendations for Latest URL Scan</h3>
+
+    <p>Loading latest scan results...</p>
+
+</div>
+
+${topics.map((topic, index) => `
+    <div class="prevention-card">
+
+        <h3 style="color:#ffffff !important;">${topic.icon} ${topic.title}</h3>
+
+                    <p><strong>Risk:</strong> ${topic.risk}</p>
+
+                    <p>${topic.description}</p>
+
+                    <p class="insecure-label">❌ Vulnerable Approach</p>
+
+                    <pre>${topic.insecure}</pre>
+
+                    <p class="secure-label">✅ Recommended Approach</p>
+
+                    <pre>${topic.secure}</pre>
+
+                    <label class="check-label">
+                        <input
+                            type="checkbox"
+                            class="prevention-check"
+                            data-index="${index}"
+                            ${saved.includes(index) ? "checked" : ""}
+                        >
+                        Mark this security control as implemented
+                    </label>
+
+                </div>
+            `).join("")}
+
+            <div class="prevention-card">
+                <h3>📌 Important Security Recommendations</h3>
+
+                <p>1. Perform regular vulnerability assessments.</p>
+                <p>2. Keep frameworks and dependencies updated.</p>
+                <p>3. Follow the OWASP Top 10 security guidelines.</p>
+                <p>4. Validate all untrusted input.</p>
+                <p>5. Apply least-privilege access controls.</p>
+                <p>6. Monitor application logs for suspicious activity.</p>
+                <p>7. Back up important data securely.</p>
+                <p>8. Review and test security configurations regularly.</p>
+            </div>
+
+        </section>
+        `
+    );
+    async function loadLatestScanPrevention() {
+
+    console.log("Latest scan prevention function started.");
+
+    const box = document.getElementById("latestScanPrevention");
+
+    if (!box) {
+        console.error("Recommendations box not found.");
+        return;
+    }
+
+    try {
+
+        const history = await fetchHistory();
+
+        const latestScan = history.find(scan =>
+            String(scan.scanStatus || "").toLowerCase() === "completed"
+        );
+
+        if (!latestScan) {
+            box.innerHTML = `
+                <h3>🎯 Latest URL Scan Recommendations</h3>
+                <p>No completed URL scans found.</p>
+            `;
+            return;
+        }
+
+        const findings = await apiRequest(
+            "/api/history/" + latestScan.id + "/vulnerabilities"
+        );
+
+        if (!Array.isArray(findings)) {
+            throw new Error("Invalid vulnerability response.");
+        }
+
+        const securityFindings = findings.filter(function(v) {
+            return String(v.risk || "").toLowerCase() !== "informational";
+        });
+
+        const informationalFindings = findings.filter(function(v) {
+            return String(v.risk || "").toLowerCase() === "informational";
+        });
+
+        let html = `
+            <h3>🎯 Recommendations for Latest URL Scan</h3>
+
+            <p><strong>Scanned URL:</strong>
+                ${escapeHTML(latestScan.targetUrl || "Unknown")}
+            </p>
+
+            <p><strong>Scan ID:</strong> ${latestScan.id}</p>
+
+            <p><strong>Total Recorded Findings:</strong>
+                ${findings.length}
+            </p>
+
+            <p><strong>Security Findings:</strong>
+                ${securityFindings.length}
+            </p>
+
+            <p><strong>Informational Observations:</strong>
+                ${informationalFindings.length}
+            </p>
+        `;
+
+        if (securityFindings.length === 0) {
+
+            html += `
+                <p style="color:#4ade80;">
+                    ✅ No security vulnerabilities were recorded.
+                </p>
+            `;
+
+        } else {
+
+            html += `
+                <h3>Detected Vulnerabilities & Prevention Measures</h3>
+            `;
+
+            const groupedFindings = {};
+
+securityFindings.forEach(function(vulnerability) {
+
+    const name = vulnerability.alertName || "Security Vulnerability";
+    const key = name.toLowerCase();
+
+    if (!groupedFindings[key]) {
+        groupedFindings[key] = {
+            name: name,
+            risk: vulnerability.risk || "Unknown",
+            description: vulnerability.description || "No description available.",
+            urls: new Set(),
+            count: 0
+        };
+    }
+
+    groupedFindings[key].count++;
+
+    groupedFindings[key].urls.add(
+        vulnerability.affectedUrl || latestScan.targetUrl || "Unknown"
+    );
+
+});
+
+Object.values(groupedFindings).forEach(function(vulnerability) {
+
+    const lowerName = vulnerability.name.toLowerCase();
+
+    let recommendation =
+        "Review the affected endpoint, validate untrusted input and apply secure coding practices.";
+
+    if (lowerName.includes("sql")) {
+        recommendation = "Use parameterized SQL queries or PreparedStatement.";
+    }
+    else if (lowerName.includes("xss") || lowerName.includes("html element attribute")) {
+        recommendation = "Encode untrusted output, validate HTML attributes and sanitize unsafe HTML.";
+    }
+    else if (lowerName.includes("csrf")) {
+        recommendation = "Implement CSRF tokens and validate request origins.";
+    }
+    else if (lowerName.includes("cookie")) {
+        recommendation = "Configure Secure, HttpOnly and appropriate SameSite cookie attributes.";
+    }
+    else if (lowerName.includes("content security policy")) {
+        recommendation = "Configure a restrictive Content-Security-Policy.";
+    }
+    else if (lowerName.includes("clickjacking")) {
+        recommendation = "Configure CSP frame-ancestors or X-Frame-Options.";
+    }
+    else if (lowerName.includes("x-content-type-options")) {
+        recommendation = "Add X-Content-Type-Options: nosniff.";
+    }
+    else if (lowerName.includes("actuator")) {
+        recommendation = "Restrict Spring Actuator endpoints and require authentication.";
+    }
+    else if (lowerName.includes("http only site") || lowerName.includes("ssl") || lowerName.includes("tls")) {
+        recommendation = "Enforce HTTPS and enable HSTS.";
+    }
+    else if (lowerName.includes("authentication") || lowerName.includes("session")) {
+        recommendation = "Strengthen authentication and protect session tokens.";
+    }
+    else if (lowerName.includes("command injection")) {
+        recommendation = "Avoid shell commands with user-controlled input.";
+    }
+    else if (lowerName.includes("path traversal")) {
+        recommendation = "Normalize file paths and restrict access to approved directories.";
+    }
+    else if (lowerName.includes("deserialization")) {
+        recommendation = "Avoid deserializing untrusted objects.";
+    }
+    else if (lowerName.includes("cors")) {
+        recommendation = "Restrict CORS to trusted origins.";
+    }
+    else if (lowerName.includes("security header")) {
+        recommendation = "Configure appropriate HTTP security headers.";
+    }
+
+    const urls = Array.from(vulnerability.urls);
+
+    html += `
+        <div style="
+            background:#08172b;
+            border:1px solid #294766;
+            border-radius:12px;
+            padding:18px;
+            margin-top:15px;
+        ">
+
+            <h3 style="color:#ffffff !important;">
+                ${escapeHTML(vulnerability.name)}
+            </h3>
+
+            <p><strong>Severity:</strong>
+                ${escapeHTML(vulnerability.risk)}
+            </p>
+
+            <p><strong>Total Occurrences:</strong>
+                ${vulnerability.count}
+            </p>
+
+            <p><strong>Description:</strong>
+                ${escapeHTML(vulnerability.description)}
+            </p>
+
+            <p><strong>Affected URLs:</strong></p>
+
+            ${urls.map(url => `
+                <p style="word-break:break-all;">
+                    • ${escapeHTML(url)}
+                </p>
+            `).join("")}
+
+            <p style="color:#4ade80;font-weight:bold;">
+                ✅ Recommended Prevention
+            </p>
+
+            <p>${escapeHTML(recommendation)}</p>
+
+        </div>
+    `;
+});
+        }
+
+        if (informationalFindings.length > 0) {
+
+            const uniqueInfoTypes = [
+                ...new Set(informationalFindings.map(v =>
+                    v.alertName || "Informational Observation"
+                ))
+            ];
+
+            html += `
+                <div style="
+                    background:#10243b;
+                    border:1px solid #3b82f6;
+                    border-radius:12px;
+                    padding:18px;
+                    margin-top:20px;
+                ">
+
+                    <h3 style="color:#60a5fa !important;">
+                        ℹ️ Informational Observations
+                    </h3>
+
+                    <p>
+                        Total informational observations:
+                        <strong>${informationalFindings.length}</strong>
+                    </p>
+
+                    <p>
+                        These observations are not classified as confirmed
+                        security vulnerabilities. Review them for useful
+                        security insights.
+                    </p>
+
+                    ${uniqueInfoTypes.map(name => `
+                        <p>
+                            • ${escapeHTML(name)}:
+                            ${informationalFindings.filter(
+                                v => (v.alertName || "Informational Observation") === name
+                            ).length} observations
+                        </p>
+                    `).join("")}
+
+                </div>
+            `;
+        }
+
+        box.innerHTML = html;
+
+        console.log("Latest scan recommendations displayed successfully.");
+
+    } catch (error) {
+
+        console.error("Latest scan recommendations failed:", error);
+
+        box.innerHTML = `
+            <p style="color:#f87171;">
+                Unable to load the latest scan recommendations.
+            </p>
+        `;
+    }
+}
+    
+
+    
+
+loadLatestScanPrevention();
+
+    const container = document.getElementById("security-prevention");
+    container.querySelectorAll(".prevention-card h3").forEach(function(heading) {
+    heading.style.setProperty("color", "#ffffff", "important");
+});
+
+    function updatePreventionProgress() {
+
+        const checks = container.querySelectorAll(".prevention-check");
+    console.log("Prevention checkboxes found:", checks.length);
+        const completed = Array.from(checks).filter(
+            check => check.checked
+        ).length;
+
+        const percent = Math.round((completed / 8) * 100);
+
+        document.getElementById("preventionCompleted").textContent = completed;
+        document.getElementById("preventionPending").textContent = 8 - completed;
+        document.getElementById("preventionPercent").textContent = percent + "%";
+        document.getElementById("preventionProgress").style.width = percent + "%";
+
+        const selected = Array.from(checks)
+            .filter(check => check.checked)
+            .map(check => Number(check.dataset.index));
+
+        localStorage.setItem(
+            "securescan_prevention_checks",
+            JSON.stringify(selected)
+        );
+    }
+
+    container.addEventListener("change", function(event) {
+        if (event.target.classList.contains("prevention-check")) {
+            updatePreventionProgress();
+        }
+    });
+
+    updatePreventionProgress();
+}
 function navigateTo(page) {
 
     switch (page) {
@@ -6231,12 +8185,27 @@ function navigateTo(page) {
             break;
 
         case "OWASP ZAP":
-            showZap();
-            break;
+    showZap();
+    break;
 
-        case "Security Reports":
-            showSecurityReports();
-            break;
+case "Source Code Scanner":
+    showSourceCodeScanner();
+    break;
+    case "Source Scan History":
+    showSourceScanHistory();
+    break;
+case "Security Prevention":
+    showSecurityPrevention();
+    break;
+case "Payload Generator":
+    showPayloadGenerator();
+    break;
+case "CVE & CVSS Explorer":
+    showCveExplorer();
+    break;
+case "Security Reports":
+    showSecurityReports();
+    break;
 
         case "Risk Assessment":
             showRiskAssessment();
@@ -6561,6 +8530,141 @@ function downloadSecurityReport() {
 /* =====================================================
    INITIALIZATION
 ===================================================== */
+async function restoreLatestScanCounts() {
+
+    try {
+
+        const response = await fetch("/api/history/stats");
+
+        if (!response.ok) {
+            throw new Error("Unable to load security report statistics.");
+        }
+
+        const stats = await response.json();
+
+        currentCounts = {
+            critical: Number(stats.critical) || 0,
+            high: Number(stats.high) || 0,
+            medium: Number(stats.medium) || 0,
+            low: Number(stats.low) || 0
+        };
+
+        const total =
+            currentCounts.critical +
+            currentCounts.high +
+            currentCounts.medium +
+            currentCounts.low;
+
+        updateStatistics(
+            Number(stats.total_vulnerabilities) || total,
+            currentCounts.critical,
+            currentCounts.high,
+            currentCounts.medium,
+            currentCounts.low
+        );
+
+        console.log("Security report totals loaded:", currentCounts);
+
+    } catch (error) {
+
+        console.error("Unable to restore security report counts:", error);
+    }
+}
+/* =========================================
+   RENDER RECENT SCAN ACTIVITY
+========================================= */
+
+async function renderRecentScans() {
+
+    const container = document.getElementById("recentScans");
+
+    if (!container) return;
+
+    container.innerHTML = `
+        <div class="empty-state">
+            Loading recent scan activity...
+        </div>
+    `;
+
+    try {
+
+        const history = await fetchHistory();
+
+        if (!history || history.length === 0) {
+
+            container.innerHTML = `
+                <div class="empty-state">
+                    No security scans available yet.
+                </div>
+            `;
+
+            return;
+        }
+
+        container.innerHTML = history.slice(0, 5).map(scan => {
+
+            const status = scan.scanStatus || "Unknown";
+
+            const severity =
+                scan.criticalCount > 0 ? "Critical" :
+                scan.highCount > 0 ? "High" :
+                scan.mediumCount > 0 ? "Medium" :
+                scan.lowCount > 0 ? "Low" : "None";
+
+            return `
+                <div style="
+                    padding:18px;
+                    margin-bottom:12px;
+                    border:1px solid #e2e8f0;
+                    border-radius:10px;
+                    background:#ffffff;
+                ">
+
+                    <h3 style="color:#172b4d;">
+                        ${escapeHTML(scan.targetUrl || "Unknown URL")}
+                    </h3>
+
+                    <p>
+                        <strong>Scan ID:</strong>
+                        ${scan.id}
+                    </p>
+
+                    <p>
+                        <strong>Status:</strong>
+                        ${escapeHTML(status)}
+                    </p>
+
+                    <p>
+                        <strong>Total Vulnerabilities:</strong>
+                        ${scan.totalVulnerabilities || 0}
+                    </p>
+
+                    <p>
+                        <strong>Highest Severity:</strong>
+                        ${severity}
+                    </p>
+
+                    <p>
+                        <strong>Scan Date:</strong>
+                        ${escapeHTML(scan.scanDate || "Unknown")}
+                    </p>
+
+                </div>
+            `;
+
+        }).join("");
+
+    } catch (error) {
+
+        console.error("Recent scan loading failed:", error);
+
+        container.innerHTML = `
+            <div class="empty-state">
+                Unable to load recent scan activity.
+            </div>
+        `;
+    }
+}
 
 async function initializeSecureScan() {
 
@@ -6568,12 +8672,616 @@ async function initializeSecureScan() {
 
     await loadDashboardStats();
 
+    await restoreLatestScanCounts();
+
     await renderRecentScans();
 }
 
 initializeSecureScan();
 
-</script>
+initializeSecureScan();
 
+
+
+/* =====================================================
+   SECURESCAN PAYLOAD GENERATOR
+===================================================== */
+
+function showPayloadGenerator() {
+
+    setPage(
+        "Payload Generator",
+        "Generate safe security testing payloads for authorized applications.",
+        `
+        <section class="page-panel" id="payload-generator">
+
+            <style>
+                #payload-generator {
+                    color: var(--text);
+                }
+
+                #payload-generator .payload-card {
+                    background: white;
+                    border: 1px solid var(--border);
+                    border-radius: 12px;
+                    padding: 18px;
+                    margin-top: 15px;
+                }
+
+                #payload-generator select {
+                    width: 100%;
+                    padding: 12px;
+                    border: 1px solid var(--border);
+                    border-radius: 8px;
+                    margin: 10px 0 15px;
+                }
+
+                #payload-generator .generate-btn,
+                #payload-generator .copy-btn {
+                    background: var(--primary);
+                    color: white;
+                    border: none;
+                    padding: 10px 16px;
+                    border-radius: 7px;
+                    cursor: pointer;
+                    margin-top: 10px;
+                }
+
+                #payload-generator .payload-code {
+                    background: #172033;
+                    color: #8df5b5;
+                    padding: 13px;
+                    border-radius: 7px;
+                    overflow-wrap: anywhere;
+                    font-family: monospace;
+                    margin-top: 10px;
+                }
+
+                #payload-generator .payload-card h3 {
+                    color: #172b4d;
+                }
+            </style>
+
+            <div class="payload-card">
+
+                <h2>🧪 Security Payload Generator</h2>
+
+                <p>
+                    Generate safe test strings for authorized
+                    application security testing.
+                </p>
+
+                <label for="payloadCategory">
+                    <strong>Select Vulnerability Category</strong>
+                </label>
+
+                <select id="payloadCategory">
+                    <option value="sql">SQL Injection</option>
+                    <option value="xss">Cross-Site Scripting (XSS)</option>
+                    <option value="command">Command Injection</option>
+                    <option value="path">Path Traversal</option>
+                    <option value="input">Input Validation</option>
+                </select>
+
+                <button class="generate-btn" id="generatePayloadBtn">
+                    Generate Payloads
+                </button>
+
+            </div>
+
+            <div id="payloadResults"></div>
+
+            <div class="payload-card">
+                <h3>⚠️ Testing Guidelines</h3>
+                <p>
+                    Use these test strings only on applications
+                    you own or have permission to assess.
+                </p>
+                <p>
+                    These are detection probes, not proof of
+                    vulnerabilities. Verify results safely.
+                </p>
+            </div>
+
+        </section>
+        `
+    );
+
+    const payloadData = {
+
+        sql: [
+            {
+                name: "Single Quote Test",
+                value: "'",
+                description: "Checks safe handling of SQL quote characters."
+            },
+            {
+                name: "Double Quote Test",
+                value: '"',
+                description: "Checks handling of double quotes."
+            },
+            {
+                name: "SQL Comment Character",
+                value: "--",
+                description: "Checks handling of SQL comment characters."
+            }
+        ],
+
+        xss: [
+            {
+                name: "HTML Reflection Test",
+                value: "<scantest>SECURESCAN_XSS_TEST</scantest>",
+                description: "Checks whether HTML-like input is safely encoded."
+            },
+            {
+                name: "Attribute Boundary Test",
+                value: '" SECURESCAN_TEST="1',
+                description: "Checks safe handling of HTML attribute boundaries."
+            },
+            {
+                name: "Script Text Marker",
+                value: "SECURESCAN_XSS_TEST",
+                description: "A harmless marker for checking reflected input."
+            }
+        ],
+
+        command: [
+            {
+                name: "Command Separator Test",
+                value: "; SECURESCAN_TEST",
+                description: "A non-executable marker for reviewing command parsing."
+            },
+            {
+                name: "Pipe Character Test",
+                value: "| SECURESCAN_TEST",
+                description: "Checks safe handling of pipe characters."
+            },
+            {
+                name: "Ampersand Test",
+                value: "& SECURESCAN_TEST",
+                description: "Checks handling of command separator characters."
+            }
+        ],
+
+        path: [
+            {
+                name: "Relative Path Test",
+                value: "../SECURESCAN_TEST",
+                description: "Checks validation of relative path sequences."
+            },
+            {
+                name: "Repeated Traversal Test",
+                value: "../../SECURESCAN_TEST",
+                description: "Checks handling of repeated parent-directory sequences."
+            },
+            {
+                name: "Encoded Traversal Test",
+                value: "%2e%2e%2fSECURESCAN_TEST",
+                description: "Checks handling of URL-encoded path sequences."
+            }
+        ],
+
+        input: [
+            {
+                name: "Long Input Test",
+                value: "A".repeat(1000),
+                description: "Checks whether input length limits are enforced."
+            },
+            {
+                name: "Whitespace Test",
+                value: "   SECURESCAN_TEST   ",
+                description: "Checks whitespace validation and normalization."
+            },
+            {
+                name: "Special Characters Test",
+                value: "!@#$%^&*()_+-=",
+                description: "Checks handling of special characters."
+            }
+        ]
+    };
+
+    const generateButton =
+        document.getElementById("generatePayloadBtn");
+
+    const categorySelect =
+        document.getElementById("payloadCategory");
+
+    const results =
+        document.getElementById("payloadResults");
+
+    if (!generateButton || !categorySelect || !results) {
+        console.error("Payload Generator elements not found.");
+        return;
+    }
+
+    generateButton.addEventListener("click", function() {
+
+        const selectedCategory = categorySelect.value;
+        const selectedPayloads = payloadData[selectedCategory];
+
+        results.innerHTML = "";
+
+        selectedPayloads.forEach(function(payload, index) {
+
+            const card = document.createElement("div");
+            card.className = "payload-card";
+
+            const heading = document.createElement("h3");
+            heading.textContent = (index + 1) + ". " + payload.name;
+
+            const description = document.createElement("p");
+            description.textContent = payload.description;
+
+            const code = document.createElement("div");
+            code.className = "payload-code";
+            code.textContent = payload.value;
+
+            const copyButton = document.createElement("button");
+            copyButton.className = "copy-btn";
+            copyButton.textContent = "Copy Payload";
+
+            copyButton.addEventListener("click", function() {
+
+                if (navigator.clipboard &&
+                    navigator.clipboard.writeText) {
+
+                    navigator.clipboard.writeText(payload.value)
+                        .then(function() {
+                            copyButton.textContent = "Copied!";
+                        })
+                        .catch(function() {
+                            copyButton.textContent = "Copy failed";
+                        });
+
+                } else {
+                    copyButton.textContent = "Clipboard unavailable";
+                }
+
+            });
+
+            card.appendChild(heading);
+            card.appendChild(description);
+            card.appendChild(code);
+            card.appendChild(copyButton);
+
+            results.appendChild(card);
+
+        });
+
+    });
+
+    generateButton.click();
+}
+/* =====================================================
+   CVE & CVSS EXPLORER
+===================================================== */
+
+async function showCveExplorer() {
+
+    setPage(
+        "CVE & CVSS Explorer",
+        "Search real-world vulnerabilities using the National Vulnerability Database.",
+        `
+        <section class="page-panel" id="cve-explorer">
+
+            <style>
+                #cve-explorer {
+                    color: var(--text);
+                }
+
+                #cve-explorer .cve-card {
+                    background: white;
+                    border: 1px solid var(--border);
+                    border-radius: 12px;
+                    padding: 18px;
+                    margin-top: 15px;
+                }
+
+                #cve-explorer input {
+                    width: 100%;
+                    padding: 12px;
+                    border: 1px solid var(--border);
+                    border-radius: 8px;
+                    margin: 10px 0;
+                }
+
+                #cve-explorer button {
+                    background: var(--primary);
+                    color: white;
+                    border: none;
+                    padding: 11px 18px;
+                    border-radius: 7px;
+                    cursor: pointer;
+                }
+
+                #cve-explorer .cve-result {
+                    background: white;
+                    border: 1px solid var(--border);
+                    border-radius: 10px;
+                    padding: 18px;
+                    margin-top: 15px;
+                }
+
+                #cve-explorer h3 {
+                    color: #172b4d;
+                }
+
+                #cve-explorer .cve-badge {
+                    display: inline-block;
+                    padding: 5px 10px;
+                    border-radius: 6px;
+                    font-weight: bold;
+                    margin: 5px 0;
+                }
+
+                #cve-explorer .critical {
+                    background: #fee2e2;
+                    color: #b91c1c;
+                }
+
+                #cve-explorer .high {
+                    background: #ffedd5;
+                    color: #c2410c;
+                }
+
+                #cve-explorer .medium {
+                    background: #fef3c7;
+                    color: #92400e;
+                }
+
+                #cve-explorer .low {
+                    background: #dcfce7;
+                    color: #166534;
+                }
+
+                #cve-explorer .unknown {
+                    background: #e2e8f0;
+                    color: #334155;
+                }
+
+                #cve-explorer a {
+                    color: #2563eb;
+                    font-weight: 600;
+                }
+            </style>
+
+            <div class="cve-card">
+
+                <h2>🛡️ CVE & CVSS Vulnerability Search</h2>
+
+                <p>
+                    Search vulnerability records from the
+                    National Vulnerability Database (NVD).
+                </p>
+
+                <input
+                    type="text"
+                    id="cveKeyword"
+                    placeholder="Enter keyword e.g. Apache Log4j"
+                >
+
+                <button id="cveSearchButton">
+                    Search CVEs
+                </button>
+
+            </div>
+
+            <div id="cveSearchStatus"></div>
+
+            <div id="cveResults"></div>
+
+        </section>
+        `
+    );
+
+    const searchButton = document.getElementById("cveSearchButton");
+    const keywordInput = document.getElementById("cveKeyword");
+    const resultsContainer = document.getElementById("cveResults");
+    const statusContainer = document.getElementById("cveSearchStatus");
+
+    if (!searchButton || !keywordInput ||
+        !resultsContainer || !statusContainer) {
+        console.error("CVE Explorer elements not found.");
+        return;
+    }
+
+    async function searchCves() {
+
+        const keyword = keywordInput.value.trim();
+
+        if (!keyword) {
+            statusContainer.textContent = "Please enter a search keyword.";
+            resultsContainer.innerHTML = "";
+            return;
+        }
+
+        searchButton.disabled = true;
+        searchButton.textContent = "Searching...";
+        statusContainer.textContent = "Connecting to NVD...";
+        resultsContainer.innerHTML = "";
+
+        try {
+
+            const response = await fetch(
+                "/api/cve/search?keyword=" + encodeURIComponent(keyword)
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || "CVE search failed.");
+            }
+
+            if (!Array.isArray(data) || data.length === 0) {
+                statusContainer.textContent =
+                    "No CVE records found for this keyword.";
+                return;
+            }
+
+            statusContainer.textContent =
+                data.length + " CVE record(s) found.";
+
+            data.forEach(function(cve) {
+
+                const cveId = cve.id || "Unknown CVE";
+
+                const description =
+                    (cve.descriptions || []).find(function(item) {
+                        return item.lang === "en";
+                    });
+
+                const descriptionText = description
+                    ? description.value
+                    : "No English description available.";
+
+                let score = "Not available";
+                let severity = "UNKNOWN";
+
+                const metrics = cve.metrics || {};
+
+                const metricTypes = [
+                    "cvssMetricV40",
+                    "cvssMetricV31",
+                    "cvssMetricV30",
+                    "cvssMetricV2"
+                ];
+
+                for (let i = 0; i < metricTypes.length; i++) {
+
+                    const metricList = metrics[metricTypes[i]];
+
+                    if (metricList && metricList.length > 0) {
+
+                        const metric = metricList.find(function(item) {
+                            return item.type === "Primary";
+                        }) || metricList[0];
+
+                        const cvss = metric.cvssData || {};
+
+                        score = cvss.baseScore !== undefined
+                            ? cvss.baseScore
+                            : "Not available";
+
+                        severity = cvss.baseSeverity ||
+                            metric.baseSeverity ||
+                            "UNKNOWN";
+
+                        break;
+                    }
+                }
+
+                const severityClass =
+                    String(severity).toLowerCase();
+
+                const card = document.createElement("div");
+                card.className = "cve-result";
+
+                const heading = document.createElement("h3");
+                heading.textContent = cveId;
+
+                const scoreText = document.createElement("p");
+                scoreText.textContent = "CVSS Score: " + score;
+
+                const badge = document.createElement("span");
+                badge.className =
+                    "cve-badge " +
+                    (["critical", "high", "medium", "low"].includes(
+                        severityClass
+                    ) ? severityClass : "unknown");
+
+                badge.textContent = severity;
+
+                const descriptionHeading =
+                    document.createElement("h4");
+
+                descriptionHeading.textContent = "Description";
+
+                const descriptionElement =
+                    document.createElement("p");
+
+                descriptionElement.textContent = descriptionText;
+
+                const published = document.createElement("p");
+                published.textContent =
+                    "Published: " +
+                    (cve.published || "Not available");
+
+                const link = document.createElement("a");
+
+                link.href =
+                    "https://nvd.nist.gov/vuln/detail/" +
+                    encodeURIComponent(cveId);
+
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.textContent = "View on National Vulnerability Database";
+
+                card.appendChild(heading);
+                card.appendChild(scoreText);
+                card.appendChild(badge);
+                card.appendChild(descriptionHeading);
+                card.appendChild(descriptionElement);
+                card.appendChild(published);
+                card.appendChild(link);
+
+                resultsContainer.appendChild(card);
+
+            });
+
+        } catch (error) {
+
+            statusContainer.textContent =
+                "Error: " + error.message;
+
+        } finally {
+
+            searchButton.disabled = false;
+            searchButton.textContent = "Search CVEs";
+
+        }
+    }
+
+    searchButton.addEventListener("click", searchCves);
+
+    keywordInput.addEventListener("keydown", function(event) {
+        if (event.key === "Enter") {
+            searchCves();
+        }
+    });
+
+}
+
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    const sourceMenu = document.querySelector(
+        '.nav-item[data-page="Source Code Scanner"]'
+    );
+
+    if (sourceMenu && !document.querySelector(
+        '.nav-item[data-page="Source Scan History"]'
+    )) {
+
+        sourceMenu.insertAdjacentHTML("afterend", `
+            <a href="#" class="nav-item" data-page="Source Scan History">
+                <span class="nav-icon">◷</span>Source Scan History
+            </a>
+        `);
+    }
+
+});
+
+</script>
+window.refreshAllVulnerabilityTables = function() {
+
+    const tables = document.querySelectorAll("#vulnerabilityTable");
+
+    tables.forEach(function(table) {
+        renderVulnerabilityTable(table);
+    });
+
+};
+<script src="js/payload-data.js"></script>
+<script src="js/payload-generator.js"></script>
 </body>
 </html>
